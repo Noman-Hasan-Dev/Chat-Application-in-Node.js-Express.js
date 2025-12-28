@@ -1,0 +1,174 @@
+<div class="modal-wrapper" id="add-group-modal">
+  <div class="modal">
+    <a onclick="closeGroupModal()" class="modal-close">+</a>
+    <div class="modal-title">
+      <h2>Create Group Chat</h2>
+    </div>
+    <div class="modal-body">
+      <form id="group-form" onsubmit="submitGroupForm(event)">
+        <input type="text" id="group-name" placeholder="Group Name" required />
+        <input type="text" id="group-search" placeholder="Search users..." autocomplete="off" />
+        
+        <div id="search-results" class="search-results"></div>
+        
+        <div class="members-container">
+          <div id="selected-members" class="selected-members"></div>
+        </div>
+        
+        <button type="submit" class="create-group-btn">Create Group</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<script>
+  let selectedMembers = [];
+
+  document.getElementById('group-search').addEventListener('keyup', async function(e) {
+    const searchTerm = this.value.trim();
+    
+    if (searchTerm.length < 2) {
+      document.getElementById('search-results').innerHTML = '';
+      return;
+    }
+
+    try {
+      const response = await fetch('/inbox/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user: searchTerm })
+      });
+
+      const users = await response.json();
+      const resultsDiv = document.getElementById('search-results');
+      
+      if (users.length > 0) {
+        let html = '<ul>';
+        users.forEach(user => {
+          const isSelected = selectedMembers.some(m => m._id === user._id);
+          if (!isSelected) {
+            const avatar = user.avatar ? `./uploads/avatars/${user.avatar}` : './images/nophoto.png';
+            html += `
+              <li class="search-result-item" onclick="addMember('${user._id}', '${user.name}', '${user.avatar || ''}')">
+                <img src="${avatar}" alt="${user.name}" />
+                <span>${user.name}</span>
+              </li>
+            `;
+          }
+        });
+        html += '</ul>';
+        resultsDiv.innerHTML = html;
+      } else {
+        resultsDiv.innerHTML = '<p class="no-results">No users found</p>';
+      }
+    } catch (error) {
+      console.error('Search error:', error);
+    }
+  });
+
+  function addMember(userId, userName, userAvatar) {
+    if (!selectedMembers.some(m => m._id === userId)) {
+      selectedMembers.push({ _id: userId, name: userName, avatar: userAvatar });
+      updateMembersList();
+      document.getElementById('group-search').value = '';
+      document.getElementById('search-results').innerHTML = '';
+    }
+  }
+
+  function removeMember(userId) {
+    selectedMembers = selectedMembers.filter(m => m._id !== userId);
+    updateMembersList();
+  }
+
+  function updateMembersList() {
+    const container = document.getElementById('selected-members');
+    container.innerHTML = '';
+    
+    selectedMembers.forEach(member => {
+      const avatar = member.avatar ? `./uploads/avatars/${member.avatar}` : './images/nophoto.png';
+      const tag = document.createElement('div');
+      tag.className = 'member-tag';
+      tag.innerHTML = `
+        <img src="${avatar}" alt="${member.name}" />
+        <span>${member.name}</span>
+        <span class="remove-member" onclick="removeMember('${member._id}')">&times;</span>
+      `;
+      container.appendChild(tag);
+    });
+  }
+
+  function submitGroupForm(e) {
+    e.preventDefault();
+    
+    const groupName = document.getElementById('group-name').value.trim();
+    
+    if (!groupName) {
+      alert('Please enter group name');
+      return;
+    }
+    
+    if (selectedMembers.length === 0) {
+      alert('Please select at least one member');
+      return;
+    }
+
+    createGroup(groupName);
+  }
+
+  async function createGroup(groupName) {
+    try {
+      const response = await fetch('/inbox/create-group', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          groupName: groupName,
+          memberIds: selectedMembers.map(m => m._id)
+        })
+      });
+
+      const result = await response.json();
+
+      if (result.conversationId) {
+        Toastify({
+          text: "✓ Group created successfully!",
+          duration: 1500,
+          backgroundColor: "linear-gradient(to right, var(--green), var(--blue))"
+        }).showToast();
+        
+        closeGroupModal();
+        setTimeout(() => location.reload(), 1000);
+      } else {
+        throw new Error(result.errors?.common?.msg || 'Failed to create group');
+      }
+    } catch (error) {
+      console.error('Error:', error);
+      Toastify({
+        text: "✗ Error: " + error.message,
+        duration: 2000,
+        backgroundColor: "#ff6b6b"
+      }).showToast();
+    }
+  }
+
+  function closeGroupModal() {
+    const modal = document.getElementById('add-group-modal');
+    if (modal) modal.style.display = 'none';
+    document.getElementById('group-name').value = '';
+    document.getElementById('group-search').value = '';
+    document.getElementById('search-results').innerHTML = '';
+    selectedMembers = [];
+    document.getElementById('selected-members').innerHTML = '';
+  }
+
+  function openGroupModal() {
+    const modal = document.getElementById('add-group-modal');
+    if (modal) modal.style.display = 'block';
+  }
+
+  // Make functions global
+  window.addMember = addMember;
+  window.removeMember = removeMember;
+  window.closeGroupModal = closeGroupModal;
+  window.openGroupModal = openGroupModal;
+  window.submitGroupForm = submitGroupForm;
+</script>
